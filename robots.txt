@@ -1,0 +1,3 @@
+# Herkes girebilir.
+User-agent: *
+Allow: /
