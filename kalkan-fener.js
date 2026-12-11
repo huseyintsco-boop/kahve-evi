@@ -1,32 +1,73 @@
-/* Fener kalkanı: açılan içerik buzlu cam arkasında durur; yalnız imleç/parmak çevresindeki daire nettir.
- * İnsan feneri gezdirerek her yeri okur; tek ekran görüntüsünde yalnız o küçük daire net çıkar.
- * Pencere odağı kaybedilince (ekran alıntısı aracı vb.) daire de kapanır.
- * Kullanım: window.kalkanFener({ yaricap: 85, bulaniklik: 18 }) — kalkan-sifre.js içerik açılınca çağırır. */
+/* Fener kalkanı: açılan içerik, sürekli değişen keskin sahte harf dokusunun arkasında durur;
+ * yalnız imleç/parmak çevresindeki daire gerçek içeriği gösterir.
+ * Bulanık dış alan, kayıttaki karelerden "her pikselde en keskin kareyi seç" birleştirmesine yol gösteriyordu.
+ * Sahte doku da keskin; yatay bantlar hâlinde rastgele zamanlarda yenilenir, böylece ne keskinlik ne sabitlik gerçek içeriği ele verir.
+ * Pencere odağı kaybedilince ya da imleç durunca daire kapanır; imleç gizlidir.
+ * Kullanım: window.kalkanFener({ yaricap: 85, zemin: "#faf7f2", yazi: "#2b2118" }) — kalkan-sifre.js çağırır. */
 (function () {
   "use strict";
 
-  function katman(bulaniklik) {
-    var d = document.createElement("div");
-    d.setAttribute("aria-hidden", "true");
-    d.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646;" +
-      "backdrop-filter:blur(" + bulaniklik + "px);-webkit-backdrop-filter:blur(" + bulaniklik + "px);" +
-      "background:rgba(250,247,242,.08)";
-    document.body.appendChild(d);
-    return d;
+  var HARF = "abcçdefgğhıijklmnoöprsştuüvyzABCÇDEGHİKLMNOÖPRSŞTUÜYZ0123456789";
+
+  function kelime() {
+    var s = "";
+    for (var k = 2 + Math.floor(Math.random() * 8); k > 0; k--) s += HARF[Math.floor(Math.random() * HARF.length)];
+    return s;
+  }
+
+  function satir(g, y, w) {
+    var boy = 13 + Math.floor(Math.random() * 20);
+    g.font = (Math.random() < 0.3 ? "700 " : "") + boy + "px system-ui,sans-serif";
+    for (var x = Math.random() * 40; x < w;) {
+      var k = kelime();
+      g.fillText(k, x, y);
+      x += g.measureText(k + " ").width + Math.random() * 30;
+    }
+  }
+
+  function katman(renk) {
+    var c = document.createElement("canvas");
+    c.setAttribute("aria-hidden", "true");
+    c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483646";
+    document.body.appendChild(c);
+    var g = c.getContext("2d"), oran = window.devicePixelRatio || 1;
+    function boya() {
+      var w = innerWidth, h = innerHeight;
+      if (c.width !== Math.round(w * oran) || c.height !== Math.round(h * oran)) {
+        c.width = Math.round(w * oran); c.height = Math.round(h * oran);
+      }
+      g.setTransform(oran, 0, 0, oran, 0, 0);
+      g.fillStyle = renk.zemin; g.fillRect(0, 0, w, h);
+      g.fillStyle = renk.yazi; g.textBaseline = "top";
+      for (var y = 4; y < h; y += 14 + Math.random() * 30) satir(g, y, w);
+    }
+    // Doku hızlı değişirse kayıtta "sabit kalan piksel = gerçek içerik" diye ayrılıyordu.
+    // Bu yüzden doku yavaş ve parça parça değişir: her bant rastgele 0,6–2 sn sabit kalır, gerçek içerikten uzun.
+    function bant() {
+      var w = innerWidth, h = innerHeight, y0 = Math.random() * h, y1 = y0 + 40 + Math.random() * 160;
+      g.save(); g.beginPath(); g.rect(0, y0, w, y1 - y0); g.clip();
+      g.fillStyle = renk.zemin; g.fillRect(0, y0, w, y1 - y0); g.fillStyle = renk.yazi; g.textBaseline = "top";
+      for (var y = y0 - 30; y < y1; y += 14 + Math.random() * 30) satir(g, y, w);
+      g.restore();
+      setTimeout(bant, 150 + Math.random() * 350);
+    }
+    boya(); bant();
+    window.addEventListener("resize", boya);
+    return c;
   }
 
   function maskele(d, x, y, r) {
     var m = r > 0
-      ? "radial-gradient(circle at " + x + "px " + y + "px, transparent 0, transparent " + r * 0.82 + "px, #000 " + r + "px)"
+      ? "radial-gradient(circle at " + x + "px " + y + "px, transparent 0, transparent " + (r - 2) + "px, #000 " + r + "px)"
       : "linear-gradient(#000,#000)";
     d.style.maskImage = m;
     d.style.webkitMaskImage = m;
   }
 
-  // Açılan yazı seçilip kopyalanarak yapay zekâya yapıştırılmasın.
+  // Açılan yazı seçilip kopyalanarak yapay zekâya yapıştırılmasın; imleç gizli (fener konumu kayıtta belli olmasın).
   function kopyaKapat() {
     var s = document.createElement("style");
-    s.textContent = "body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}img,video{-webkit-user-drag:none}";
+    s.textContent = "html,body,*{cursor:none!important}body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}img,video{-webkit-user-drag:none}";
     document.head.appendChild(s);
     ["copy", "cut", "contextmenu", "dragstart", "selectstart"].forEach(function (o) {
       document.addEventListener(o, function (e) { e.preventDefault(); }, true);
@@ -35,7 +76,8 @@
 
   function kalkanFener(ayar) {
     ayar = ayar || {};
-    var r = ayar.yaricap || 85, d = katman(ayar.bulaniklik || 18), x = -999, y = -999, acik = true;
+    var r = ayar.yaricap || 85, x = -999, y = -999, acik = true;
+    var d = katman({ zemin: ayar.zemin || "#faf7f2", yazi: ayar.yazi || "#2b2118" });
     var bekleme = ayar.bekleme || 3000, zaman = 0;
     function ciz() { maskele(d, x, y, acik ? r : 0); }
     function konum(e) {
